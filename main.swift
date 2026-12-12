@@ -60,12 +60,14 @@ struct Power {
     var label: String { connected ? "POWER IN" : "BATTERY" }
 
     /// Charger input while plugged in, battery draw otherwise.
+    var shownW: Double? {
+        if connected { return inputW }
+        guard let b = batteryW, b < 0 else { return nil }
+        return -b
+    }
+
     var title: String {
-        guard connected else {
-            guard let b = batteryW, b < 0 else { return "–" }
-            return String(format: "%.1fW", -b)
-        }
-        return inputW.map { String(format: "%.1fW", $0) } ?? "?W"
+        shownW.map { String(format: "%.1fW", $0) } ?? (connected ? "?W" : "–")
     }
 
     var details: [String] {
@@ -110,6 +112,7 @@ func statusImage(_ caption: String, _ value: String) -> NSImage {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var timer: Timer?
+    private let graph = PowerGraphView()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -134,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refresh() {
         let p = Power.read()
+        if let p, let w = p.shownW { graph.add(w, onBattery: !p.connected) }
         let caption = p?.label ?? "POWER IN", value = p?.title ?? "?W"
         item.button?.image = statusImage(caption, value)
         item.button?.setAccessibilityLabel("\(caption) \(value)")
@@ -145,6 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for line in Power.read()?.details ?? ["Cannot read battery data"] {
             menu.addItem(withTitle: line, action: nil, keyEquivalent: "")
         }
+        menu.addItem(.separator())
+        let graphItem = NSMenuItem()
+        graphItem.view = graph
+        menu.addItem(graphItem)
         menu.addItem(.separator())
         let login = menu.addItem(withTitle: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
