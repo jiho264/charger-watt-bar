@@ -7,7 +7,7 @@ A tiny macOS menu bar app that shows how many watts your MacBook is taking from 
 | Plugged in | `POWER IN` and the measured charger input |
 | On battery | `BATTERY` and the power the Mac is drawing |
 
-Click it for voltage and current, the charger rating, charge level, **Start at Login** and **Quit**.
+Click it for voltage and current, the charger rating and type (such as USB PD), the negotiated and offered voltages, charge level, **Start at Login** and **Quit**.
 
 ## Install
 
@@ -27,7 +27,7 @@ To uninstall, turn off **Start at Login** in the menu, choose **Quit**, and dele
 ## How it works
 
 Power values are read every 2 seconds from the SMC sensors (`PDTR`, `PSTR`, `VD0R`, `ID0R`).
-The plugged-in state, charger rating and charge level come from the `AppleSmartBattery` registry entry.
+The plugged-in state, charger rating and charge level come from the `AppleSmartBattery` registry entry, as do the charger type and voltage list.
 
 ## Permissions
 

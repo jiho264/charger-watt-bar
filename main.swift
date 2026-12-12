@@ -14,6 +14,9 @@ struct Power {
     var inputV: Double?
     var inputA: Double?
     var ratedW: Int?         // what the charger negotiated
+    var kind: String?        // charger type as macOS describes it
+    var negotiated: String?  // voltage and current agreed with the charger
+    var profiles: [String] = []  // every voltage the charger offers
     var batteryW: Double?    // + charging, - discharging
     var systemW: Double?     // what the Mac is drawing right now
 
@@ -41,7 +44,16 @@ struct Power {
         p.inputW = smc?.float("PDTR")
         p.inputV = smc?.float("VD0R")
         p.inputA = smc?.float("ID0R")
-        p.ratedW = ((prop("AdapterDetails") as? [String: Any])?["Watts"] as? NSNumber)?.intValue
+        let adapter = prop("AdapterDetails") as? [String: Any] ?? [:]
+        p.ratedW = (adapter["Watts"] as? NSNumber)?.intValue
+        if let d = adapter["Description"] as? String { p.kind = d == "pd charger" ? "USB PD" : d }
+        func pair(_ entry: [String: Any], _ voltKey: String, _ ampKey: String) -> (String, String)? {
+            guard let mv = entry[voltKey] as? NSNumber, let ma = entry[ampKey] as? NSNumber else { return nil }
+            return (String(format: "%g", mv.doubleValue / 1000), String(format: "%g", ma.doubleValue / 1000))
+        }
+        p.negotiated = pair(adapter, "AdapterVoltage", "Current").map { "\($0.0) V · \($0.1) A" }
+        p.profiles = (adapter["UsbHvcMenu"] as? [[String: Any]] ?? [])
+            .compactMap { pair($0, "MaxVoltage", "MaxCurrent").map { "\($0.0) V · \($0.1) A" } }
         return p
     }
 
@@ -62,6 +74,10 @@ struct Power {
             lines.append("Charger input: " + (inputW.map { String(format: "%.1f W", $0) } ?? "unknown"))
             if let v = inputV, let a = inputA { lines.append(String(format: "Voltage / current: %.1f V · %.2f A", v, a)) }
             if let r = ratedW { lines.append("Charger rating: \(r) W") }
+            if let k = kind { lines.append("Charger type: \(k)") }
+            if let n = negotiated { lines.append("Negotiated: \(n)") }
+            if !profiles.isEmpty { lines.append("Offered:") }
+            lines += profiles.map { "    " + $0 }
         } else {
             lines.append("Charger not connected")
         }
