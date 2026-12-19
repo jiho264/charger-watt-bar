@@ -66,6 +66,9 @@ struct Power {
         return -b
     }
 
+    /// Using the battery: unplugged, or plugged in but the battery is supplementing.
+    var drainingBattery: Bool { !connected || (batteryW ?? 0) < -0.5 }
+
     var title: String {
         shownW.map { String(format: "%.1fW", $0) } ?? (connected ? "?W" : "–")
     }
@@ -90,13 +93,14 @@ struct Power {
 }
 
 /// Compact two-line menu bar icon: a tiny label above the value.
-/// A template image, so macOS colors it to match the menu bar.
-func statusImage(_ caption: String, _ value: String) -> NSImage {
+/// Green while on charger power, yellow while the battery is being used.
+func statusImage(_ caption: String, _ value: String, draining: Bool) -> NSImage {
+    let color = draining ? NSColor.systemYellow : NSColor.systemGreen
     let captionStyle: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 7, weight: .medium), .foregroundColor: NSColor.black]
+        .font: NSFont.systemFont(ofSize: 7, weight: .medium), .foregroundColor: color]
     let label = NSAttributedString(string: caption, attributes: captionStyle)
     let number = NSAttributedString(string: value, attributes: [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.black])
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: color])
     // Sized for the wider caption, so plugging in or out does not shift the neighbors.
     let widest = NSAttributedString(string: "POWER IN", attributes: captionStyle).size().width
     let width = ceil(max(widest, number.size().width))
@@ -105,7 +109,7 @@ func statusImage(_ caption: String, _ value: String) -> NSImage {
         number.draw(at: NSPoint(x: (width - number.size().width) / 2, y: 1))
         return true
     }
-    image.isTemplate = true
+    image.isTemplate = false
     return image
 }
 
@@ -139,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let p = Power.read()
         if let p, let w = p.shownW { graph.add(w, onBattery: !p.connected) }
         let caption = p?.label ?? "POWER IN", value = p?.title ?? "?W"
-        item.button?.image = statusImage(caption, value)
+        item.button?.image = statusImage(caption, value, draining: p?.drainingBattery ?? false)
         item.button?.setAccessibilityLabel("\(caption) \(value)")
     }
 
