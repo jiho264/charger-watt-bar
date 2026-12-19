@@ -11,3 +11,5 @@ The copy in use is `~/Applications/ChargerWatt.app`, installed from this folder 
 - Permissions: App Sandbox with one exception (`iokit-user-client-class: AppleSMCClient`); no network, files or admin rights.
 - Build: `./build.sh` (into `build/`). Install and run: `./install.sh` (quits the running app, enables Start at Login).
 - Test: `build/ChargerWatt.app/Contents/MacOS/ChargerWatt --print` prints one reading; compare with `ioreg -rn AppleSmartBattery` (which may lag by a minute).
+- Autostart: its own "Start at Login" menu item. The sibling `claude-usage-bar` follows this app's menu bar text sizes.
+- Not yet verified by eye: after a real unplug and replug (green again within the 70 s rule), and in dark mode.
