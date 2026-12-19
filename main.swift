@@ -117,6 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var timer: Timer?
     private let graph = PowerGraphView()
+    private var lastConnected: Bool?
+    private var changedAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -140,7 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refresh() {
-        let p = Power.read()
+        var p = Power.read()
+        // The registry battery value is up to a minute old, so right after plugging in
+        // it still holds the discharge from before. Ignore it until it has refreshed.
+        if let q = p, q.connected != lastConnected { lastConnected = q.connected; changedAt = Date() }
+        if p?.connected == true, Date().timeIntervalSince(changedAt) < 70 { p?.batteryW = nil }
         if let p, let w = p.shownW { graph.add(w, onBattery: !p.connected) }
         let caption = p?.label ?? "POWER IN", value = p?.title ?? "?W"
         item.button?.image = statusImage(caption, value, draining: p?.drainingBattery ?? false)
