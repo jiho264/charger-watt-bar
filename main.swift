@@ -141,22 +141,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func refresh() {
+    @discardableResult
+    private func refresh() -> Power? {
         var p = Power.read()
         // The registry battery value is up to a minute old, so right after plugging in
         // it still holds the discharge from before. Ignore it until it has refreshed.
-        if let q = p, q.connected != lastConnected { lastConnected = q.connected; changedAt = Date() }
+        // The first reading after launch is not a change.
+        if let q = p, q.connected != lastConnected {
+            if lastConnected != nil { changedAt = Date() }
+            lastConnected = q.connected
+        }
         if p?.connected == true, Date().timeIntervalSince(changedAt) < 70 { p?.batteryW = nil }
         if let p, let w = p.shownW { graph.add(w, onBattery: !p.connected) }
         let caption = p?.label ?? "POWER IN", value = p?.title ?? "?W"
         item.button?.image = statusImage(caption, value, draining: p?.drainingBattery ?? false)
         item.button?.setAccessibilityLabel("\(caption) \(value)")
+        return p
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        refresh()
+        let p = refresh()   // the same filtered reading as the menu bar, not a second raw one
         menu.removeAllItems()
-        for line in Power.read()?.details ?? ["Cannot read battery data"] {
+        for line in p?.details ?? ["Cannot read battery data"] {
             menu.addItem(withTitle: line, action: nil, keyEquivalent: "")
         }
         menu.addItem(.separator())
