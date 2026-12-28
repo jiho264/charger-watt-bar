@@ -6,6 +6,8 @@ let smc = SMC()
 
 /// One read-only snapshot. Power values come from the SMC (live); the battery
 /// registry, which macOS refreshes only about once a minute, gives the rest.
+/// Its own power values stay old for that long after a wake or a plug-in, so
+/// none of them are used.
 struct Power {
     var connected = false
     var charging = false
@@ -32,15 +34,12 @@ struct Power {
         p.charging = prop("IsCharging") as? Bool ?? false
         p.percent = (prop("CurrentCapacity") as? NSNumber)?.intValue
         p.systemW = smc?.float("PSTR")
-        // Amperage is signed, but the registry may expose it as an unsigned 64-bit value.
-        if let mv = prop("Voltage") as? NSNumber, let ma = prop("Amperage") as? NSNumber {
-            p.batteryW = mv.doubleValue * Double(ma.int64Value) / 1e6
-        }
         guard p.connected else {
             // On battery, everything the Mac draws comes out of the battery.
             if let w = p.systemW { p.batteryW = -w }
             return p
         }
+        p.batteryW = smc?.int32("B0AP").map { Double($0) / 1000 }  // mW, negative when discharging
         p.inputW = smc?.float("PDTR")
         p.inputV = smc?.float("VD0R")
         p.inputA = smc?.float("ID0R")
@@ -117,8 +116,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var timer: Timer?
     private let graph = PowerGraphView()
-    private var lastConnected: Bool?
-    private var changedAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -143,15 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func refresh() -> Power? {
-        var p = Power.read()
-        // The registry battery value is up to a minute old, so right after plugging in
-        // it still holds the discharge from before. Ignore it until it has refreshed.
-        // The first reading after launch is not a change.
-        if let q = p, q.connected != lastConnected {
-            if lastConnected != nil { changedAt = Date() }
-            lastConnected = q.connected
-        }
-        if p?.connected == true, Date().timeIntervalSince(changedAt) < 70 { p?.batteryW = nil }
+        let p = Power.read()
         if let p, let w = p.shownW { graph.add(w, onBattery: !p.connected) }
         let caption = p?.label ?? "POWER IN", value = p?.title ?? "?W"
         item.button?.image = statusImage(caption, value, draining: p?.drainingBattery ?? false)
@@ -160,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let p = refresh()   // the same filtered reading as the menu bar, not a second raw one
+        let p = refresh()   // the same reading as the menu bar
         menu.removeAllItems()
         for line in p?.details ?? ["Cannot read battery data"] {
             menu.addItem(withTitle: line, action: nil, keyEquivalent: "")

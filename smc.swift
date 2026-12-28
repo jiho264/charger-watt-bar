@@ -15,6 +15,16 @@ final class SMC {
 
     /// Value of a 4-character float ("flt ") key, or nil if it cannot be read.
     func float(_ name: String) -> Double? {
+        read(name, type: "flt ").map { Double($0.withUnsafeBytes { $0.loadUnaligned(as: Float32.self) }) }
+    }
+
+    /// Value of a signed 32-bit ("si32") key, or nil if it cannot be read.
+    func int32(_ name: String) -> Int32? {
+        read(name, type: "si32").map { $0.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) } }
+    }
+
+    /// The four data bytes of a key of the given type.
+    private func read(_ name: String, type: String) -> [UInt8]? {
         // 80-byte SMCParamStruct: key @0, dataSize @28, dataType @32, result @40, command @42, bytes @48.
         var input = [UInt8](repeating: 0, count: 80)
         let key = name.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
@@ -28,9 +38,9 @@ final class SMC {
             return status == KERN_SUCCESS && output[40] == 0 ? output : nil
         }
 
-        guard let info = call(9), info[28] == 4, Array(info[32..<36]) == Array(" tlf".utf8) else { return nil }
+        guard let info = call(9), info[28] == 4, Array(info[32..<36]) == Array(type.utf8.reversed()) else { return nil }
         input.replaceSubrange(28..<32, with: info[28..<32])
         guard let out = call(5) else { return nil }
-        return Double(out[48..<52].withUnsafeBytes { $0.loadUnaligned(as: Float32.self) })
+        return Array(out[48..<52])
     }
 }
