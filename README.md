@@ -27,6 +27,7 @@ To uninstall, turn off **Start at Login** in the menu, choose **Quit**, and dele
 ## How it works
 
 Power values are read every 2 seconds from the SMC sensors (`PDTR`, `PSTR`, `VD0R`, `ID0R`, `B0AP`).
+On M4 Macs the left side of the menu bar item shows the hottest CPU core sensor (orange from 85 °C, red from 95 °C).
 The plugged-in state, charger rating and charge level come from the `AppleSmartBattery` registry entry, as do the charger type and voltage list.
 
 ## Permissions

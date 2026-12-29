@@ -4,6 +4,11 @@ import ServiceManagement
 
 let smc = SMC()
 
+/// CPU core temperature sensors of the M4 family (key list from exelban/stats).
+/// Keys a chip does not have are skipped; other chips show no temperature.
+let cpuTemperatureKeys = ["Te05", "Te0S", "Te09", "Te0H",
+                          "Tp01", "Tp05", "Tp09", "Tp0D", "Tp0V", "Tp0Y", "Tp0b", "Tp0e"]
+
 /// One read-only snapshot. Power values come from the SMC (live); the battery
 /// registry, which macOS refreshes only about once a minute, gives the rest.
 /// Its own power values stay old for that long after a wake or a plug-in, so
@@ -21,6 +26,7 @@ struct Power {
     var profiles: [String] = []  // every voltage the charger offers
     var batteryW: Double?    // + charging, - discharging
     var systemW: Double?     // what the Mac is drawing right now
+    var cpuC: [Double] = []  // one reading per CPU core sensor
 
     static func read() -> Power? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
@@ -34,6 +40,8 @@ struct Power {
         p.charging = prop("IsCharging") as? Bool ?? false
         p.percent = (prop("CurrentCapacity") as? NSNumber)?.intValue
         p.systemW = smc?.float("PSTR")
+        // A sleeping core cluster can report 0 or less.
+        p.cpuC = cpuTemperatureKeys.compactMap { smc?.float($0) }.filter { $0 > 10 && $0 < 130 }
         guard p.connected else {
             // On battery, everything the Mac draws comes out of the battery.
             if let w = p.systemW { p.batteryW = -w }
@@ -72,6 +80,9 @@ struct Power {
         shownW.map { String(format: "%.1fW", $0) } ?? (connected ? "?W" : "–")
     }
 
+    /// The hottest core, which is what a package temperature reading means.
+    var hottestC: Double? { cpuC.max() }
+
     var details: [String] {
         var lines: [String] = []
         if connected {
@@ -87,25 +98,46 @@ struct Power {
         }
         if let b = batteryW { lines.append(String(format: "Battery: %+.1f W", b)) }
         if let c = percent { lines.append("Charge level: \(c)%" + (charging ? " (charging)" : "")) }
+        if let hottest = hottestC {
+            let average = cpuC.reduce(0, +) / Double(cpuC.count)
+            lines.append(String(format: "CPU temperature: %.0f °C (core average %.0f °C)", hottest, average))
+        }
         return lines
     }
 }
 
 /// Compact two-line menu bar icon: a tiny label above the value.
-/// Green while on charger power, yellow while the battery is being used.
-func statusImage(_ caption: String, _ value: String, draining: Bool) -> NSImage {
+/// The CPU temperature is on the left (orange from 85 °C, red from 95 °C).
+/// The power on the right is green on charger power, yellow while the battery is being used.
+func statusImage(_ caption: String, _ value: String, draining: Bool, cpu: Double?) -> NSImage {
+    func text(_ string: String, size: CGFloat, color: NSColor, digits: Bool = false) -> NSAttributedString {
+        let font = digits ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+                          : NSFont.systemFont(ofSize: size, weight: .medium)
+        return NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
+    }
     let color = draining ? NSColor.systemYellow : NSColor.systemGreen
-    let captionStyle: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 7, weight: .medium), .foregroundColor: color]
-    let label = NSAttributedString(string: caption, attributes: captionStyle)
-    let number = NSAttributedString(string: value, attributes: [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: color])
+    let label = text(caption, size: 7, color: color)
+    let number = text(value, size: 11, color: color, digits: true)
     // Sized for the wider caption, so plugging in or out does not shift the neighbors.
-    let widest = NSAttributedString(string: "POWER IN", attributes: captionStyle).size().width
-    let width = ceil(max(widest, number.size().width))
-    let image = NSImage(size: NSSize(width: width, height: 22), flipped: false) { _ in
-        label.draw(at: NSPoint(x: (width - label.size().width) / 2, y: 13))
-        number.draw(at: NSPoint(x: (width - number.size().width) / 2, y: 1))
+    let width = ceil(max(text("POWER IN", size: 7, color: color).size().width, number.size().width))
+
+    var heat: (label: NSAttributedString, number: NSAttributedString)?
+    var left: CGFloat = 0, gap: CGFloat = 0
+    if let cpu {
+        let tint: NSColor = cpu >= 95 ? .systemRed : cpu >= 85 ? .systemOrange : .labelColor
+        heat = (text("CPU", size: 7, color: tint), text(String(format: "%.0f°", cpu), size: 11, color: tint, digits: true))
+        // Room for two digits and the degree sign; only 100° and up widens it.
+        left = ceil(max(text("88°", size: 11, color: tint, digits: true).size().width, heat!.number.size().width))
+        gap = 7
+    }
+
+    let image = NSImage(size: NSSize(width: left + gap + width, height: 22), flipped: false) { _ in
+        func column(_ top: NSAttributedString, _ bottom: NSAttributedString, x: CGFloat, width: CGFloat) {
+            top.draw(at: NSPoint(x: x + (width - top.size().width) / 2, y: 13))
+            bottom.draw(at: NSPoint(x: x + (width - bottom.size().width) / 2, y: 1))
+        }
+        if let heat { column(heat.label, heat.number, x: 0, width: left) }
+        column(label, number, x: left + gap, width: width)
         return true
     }
     image.isTemplate = false
@@ -143,8 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let p = Power.read()
         if let p, let w = p.shownW { graph.add(w, onBattery: !p.connected) }
         let caption = p?.label ?? "POWER IN", value = p?.title ?? "?W"
-        item.button?.image = statusImage(caption, value, draining: p?.drainingBattery ?? false)
-        item.button?.setAccessibilityLabel("\(caption) \(value)")
+        item.button?.image = statusImage(caption, value, draining: p?.drainingBattery ?? false, cpu: p?.hottestC)
+        let heat = p?.hottestC.map { String(format: "CPU %.0f °C, ", $0) } ?? ""
+        item.button?.setAccessibilityLabel("\(heat)\(caption) \(value)")
         return p
     }
 
