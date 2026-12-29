@@ -125,9 +125,9 @@ func statusImage(_ caption: String, _ value: String, draining: Bool, cpu: Double
     var left: CGFloat = 0, gap: CGFloat = 0
     if let cpu {
         let tint: NSColor = cpu >= 95 ? .systemRed : cpu >= 85 ? .systemOrange : .labelColor
-        heat = (text("CPU", size: 7, color: tint), text(String(format: "%.0f°", cpu), size: 11, color: tint, digits: true))
-        // Room for two digits and the degree sign; only 100° and up widens it.
-        left = ceil(max(text("88°", size: 11, color: tint, digits: true).size().width, heat!.number.size().width))
+        heat = (text("CPU", size: 7, color: tint), text(String(format: "%.0f°C", cpu), size: 11, color: tint, digits: true))
+        // Room for two digits and the unit; only 100°C and up widens it.
+        left = ceil(max(text("88°C", size: 11, color: tint, digits: true).size().width, heat!.number.size().width))
         gap = 7
     }
 
